@@ -214,6 +214,6 @@ scripts/                   demo.sh (real claude -p sessions), screenshots.sh,
 
 ## 开发
 
-提交 pull request 前要运行的检查，以及修改 collector 配置时的检查清单：[CONTRIBUTING.md](CONTRIBUTING.md)。
+欢迎贡献。可以从 [good first issue](https://github.com/s3onghyun/agent-otel-kit/issues?q=is%3Aopen+label%3A%22good+first+issue%22) 开始；在 issue 下留言认领，维护者会把 issue 分配给你。`make lint test` 只需要 Go；`make validate`、`make check-collector-warnings` 和 `make test-collector` 需要 Docker。CI 会在每个 pull request（包括来自 fork 的）上运行同样的检查。环境准备、检查命令以及修改 collector 配置时的检查清单：[CONTRIBUTING.md](CONTRIBUTING.md)。
 
 许可证：Apache-2.0。
