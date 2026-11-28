@@ -40,7 +40,7 @@ Collected: the metrics, events and traces each agent exports when telemetry is o
 
 Not collected by default:
 
-- Prompt text, model responses, tool arguments, tool output, file paths, shell commands and error messages (including `error.message` and span exception messages, which can hold file paths). The agents already redact most of these unless you opt in (`OTEL_LOG_USER_PROMPTS`, `OTEL_LOG_TOOL_DETAILS`, Codex `log_user_prompt`, Gemini and Qwen Code `logPrompts`). The collector deletes these attributes again in `transform/redact`, so turning one of those agent switches on by mistake does not store content. Set `AGENT_OTEL_KIT_CAPTURE_CONTENT=true` in the collector's environment to keep them.
+- Prompt text, model responses, tool arguments, tool output, file paths, shell commands and error messages (including `error.message` and span exception messages, which can hold file paths). The agents already redact most of these unless you opt in (`OTEL_LOG_USER_PROMPTS`, `OTEL_LOG_ASSISTANT_RESPONSES`, `OTEL_LOG_TOOL_DETAILS`, Codex `log_user_prompt` and `log_agent_responses`, Gemini and Qwen Code `logPrompts`). The collector deletes these attributes again in `transform/redact`, so turning one of those agent switches on by mistake does not store content. Set `AGENT_OTEL_KIT_CAPTURE_CONTENT=true` in the collector's environment to keep them.
 - The process command line (`process.command_args`). Gemini CLI sends it as a resource attribute, and for `gemini -p "..."` it contains the prompt.
 - `user.email`. Claude Code attaches the account email to every data point, and Gemini CLI documents the same for Google sign-in (with an API key it sent none); the collector drops it unless `AGENT_OTEL_KIT_KEEP_EMAIL=true`.
 - `setup gemini` and `setup qwen` set `logPrompts: false`, because Gemini CLI and Qwen Code log prompts by default. Qwen Code also sends the final answer of its background subagents (`result`, `execution_summary`) with prompt logging off; the collector deletes those too.
@@ -66,7 +66,7 @@ Supported versions:
 
 | Agent | Status |
 |---|---|
-| Claude Code 2.1.325 | Verified on a live stack: metrics, events and traces (with the traces beta flag). |
+| Claude Code 2.1.332 | Verified on a live stack: metrics, events and traces (with the traces beta flag). Sessions started from the Code tab of Claude Desktop send `service.name` `claude-code-desktop` (2.1.332 and later) and count as `claude-code`; checked with a `claude -p` session run with `OTEL_SERVICE_NAME=claude-code-desktop`, not with Claude Desktop itself. |
 | Codex 0.169.0 (`codex exec`) | Verified on a live stack with `setup codex`: metrics, events and traces. Tokens come from the `codex.turn.token_usage` histogram, sessions from `codex.thread.started`, tool calls from `codex.tool_result` events. No cost metric. Codex metrics carry no session ID, so Codex sessions are missing from the per-session table. |
 | Gemini CLI 0.68.0 (`gemini -p`, API key) | Verified on a live stack with `setup gemini`: metrics, events and traces. Tool calls come from `gemini_cli.tool_call` events. No cost metric. |
 | Qwen Code 0.27.4 (`qwen -p`, OpenAI-compatible auth) | Verified on a live stack with `setup qwen` (gRPC) and `setup qwen --protocol http`: metrics, events and traces, with a `read_file` call and a denied shell call. Tool calls come from `qwen-code.tool_call` events. No cost metric. The model server was a local OpenAI-compatible mock with a dummy key, not a real provider. |
@@ -77,7 +77,7 @@ Only the non-interactive modes and the auth methods listed were run. Gemini CLI 
 
 Claude Code, Codex and Gemini CLI export counters with delta temporality by default (each export carries only the increase since the last one; Qwen Code sends cumulative counters), and Prometheus only stores cumulative counters, so a plain OTLP-to-Prometheus path drops or misreads them. The collector's `delta_to_cumulative` processor keeps a running total per series before the Prometheus exporter, so the agents can keep their defaults.
 
-Two related Prometheus settings in `compose.yaml`: `created-timestamp-zero-ingestion` inserts a zero sample when a series starts, so a short session's first export is counted, and `promql-extended-range-selectors` enables `increase(x[$__range] anchored)`, which the dashboards use for exact totals without `increase()`'s extrapolation.
+Two related Prometheus settings in `compose.yaml`: `created-timestamp-zero-ingestion` inserts a zero sample when a series starts, so a short session's first export is counted. The dashboards use `increase(x[$__range] anchored)` for exact totals without `increase()`'s extrapolation; the `anchored` modifier is always on since Prometheus 3.16 (older versions need `--enable-feature=promql-extended-range-selectors`).
 
 ## Dashboards
 
@@ -95,7 +95,7 @@ All three exist in Grafana (`grafana/dashboards/`) and Perses (`perses/provision
 
 ![Grafana: agent sessions and traces](docs/screenshots/grafana-sessions-traces.png)
 
-Every label is normalized to `agent_name` (`claude-code`, `codex`, `gemini-cli`, `qwen-code`), derived from the `service.name` each agent sets. Set `OTEL_RESOURCE_ATTRIBUTES=agent.name=<name>` on an agent to override it. Claude Code's own `agent.name` attribute (the subagent name) and Codex's `agent_name` attribute (the agent path, `/root` for the main agent) are kept as `subagent.name`. Codex's `conversation.id` is copied to `session.id`, and its `token_type` to `type`.
+Every label is normalized to `agent_name` (`claude-code`, `codex`, `gemini-cli`, `qwen-code`), derived from the `service.name` each agent sets (`claude-code-desktop`, Claude Desktop's Code tab, is counted as `claude-code`; the Prometheus `job` and Loki `service_name` labels still tell the two apart). Set `OTEL_RESOURCE_ATTRIBUTES=agent.name=<name>` on an agent to override it. Claude Code's own `agent.name` attribute (the subagent name) and Codex's `agent_name` attribute (the agent path, `/root` for the main agent) are kept as `subagent.name`. Codex's `conversation.id` is copied to `session.id`, and its `token_type` to `type`.
 
 Token totals (the Tokens stat and the per-session Tokens column) add only token types that do not overlap: Codex counts cached input inside `input` and reasoning inside `output`, Gemini CLI counts `cache` inside `input`, and Qwen Code counts `cache` inside `input` and, with OpenAI-compatible providers, `thought` (reasoning) inside `output`, so those parts (and Codex's `total`) are not added again. Claude Code's `cacheRead` and `cacheCreation` are separate from `input` and are added. The per-type breakdowns show every type, including the overlapping ones.
 
@@ -107,11 +107,11 @@ Agent differences visible on the dashboards:
 - Qwen Code sends one `qwen-code.interaction` trace per prompt. Model calls of its background subagents (such as the memory extractor) arrive as separate `qwen-code.llm_request` traces, which the traces panel does not list.
 - Qwen Code adds `session.id` to metrics only with `"telemetry": {"metrics": {"includeSessionId": true}}` in `~/.qwen/settings.json` (or `QWEN_TELEMETRY_METRICS_INCLUDE_SESSION_ID=true`). setup leaves it off, because Qwen Code warns that it creates new time series for every session, so without it Qwen Code sessions are missing from the per-session table. Events and spans always carry `session.id`.
 
-Metric names seen in Prometheus from Claude Code 2.1.325: `claude_code_cost_usage_USD_total`, `claude_code_token_usage_tokens_total`, `claude_code_session_count_total`, `claude_code_active_time_seconds_total`. From Codex 0.169.0 (74 metric families in a short `codex exec` run), among them: `codex_turn_token_usage_{bucket,count,sum}` (label `token_type`), `codex_thread_started_total`, `codex_tool_call_total`, `codex_turn_e2e_duration_ms_milliseconds_*`. From Gemini CLI 0.68.0: `gemini_cli_token_usage_total` (label `type`: `input`, `output`, `thought`, `cache`, `tool`), `gemini_cli_session_count_total`, `gemini_cli_tool_call_count_total`, `gemini_cli_api_request_count_total`. From Qwen Code 0.27.4: `qwen_code_token_usage_total` (label `type`: `input`, `output`, `thought`, `cache`), `qwen_code_session_count_total`, `qwen_code_tool_call_count_total` (labels `function_name`, `decision`, `success`), `qwen_code_api_request_count_total`, `qwen_code_api_request_latency_milliseconds_*`. From the collector: `agent_otel_kit_tool_duration_milliseconds_{bucket,count,sum}`.
+Metric names seen in Prometheus from Claude Code 2.1.332: `claude_code_cost_usage_USD_total`, `claude_code_token_usage_tokens_total`, `claude_code_session_count_total`, `claude_code_active_time_seconds_total`. From Codex 0.169.0 (74 metric families in a short `codex exec` run), among them: `codex_turn_token_usage_{bucket,count,sum}` (label `token_type`), `codex_thread_started_total`, `codex_tool_call_total`, `codex_turn_e2e_duration_ms_milliseconds_*`. From Gemini CLI 0.68.0: `gemini_cli_token_usage_total` (label `type`: `input`, `output`, `thought`, `cache`, `tool`), `gemini_cli_session_count_total`, `gemini_cli_tool_call_count_total`, `gemini_cli_api_request_count_total`. From Qwen Code 0.27.4: `qwen_code_token_usage_total` (label `type`: `input`, `output`, `thought`, `cache`), `qwen_code_session_count_total`, `qwen_code_tool_call_count_total` (labels `function_name`, `decision`, `success`), `qwen_code_api_request_count_total`, `qwen_code_api_request_latency_milliseconds_*`. From the collector: `agent_otel_kit_tool_duration_milliseconds_{bucket,count,sum}`.
 
-Event names seen in Loki: Claude Code `tool_result`, `tool_decision`, `api_request`, `user_prompt`, ...; Codex `codex.tool_result`, `codex.tool_decision`, `codex.sse_event`, `codex.api_request`, `codex.user_prompt`, ...; Gemini CLI `gemini_cli.tool_call`, `gemini_cli.api_request`, `gemini_cli.api_response`, `gemini_cli.file_operation`, `gemini_cli.user_prompt`, ...; Qwen Code `qwen-code.tool_call`, `qwen-code.api_request`, `qwen-code.api_response`, `qwen-code.file_operation`, `qwen-code.user_prompt`, .... Claude Code also defines `claude_code.lines_of_code.count`, `claude_code.commit.count`, `claude_code.pull_request.count` and `claude_code.code_edit_tool.decision`, which only appear after edits, commits or pull requests.
+Event names seen in Loki: Claude Code `tool_result`, `tool_decision`, `api_request`, `user_prompt`, `assistant_response` (only the length unless `OTEL_LOG_ASSISTANT_RESPONSES=1`), ...; Codex `codex.tool_result`, `codex.tool_decision`, `codex.sse_event`, `codex.api_request`, `codex.user_prompt`, ...; Gemini CLI `gemini_cli.tool_call`, `gemini_cli.api_request`, `gemini_cli.api_response`, `gemini_cli.file_operation`, `gemini_cli.user_prompt`, ...; Qwen Code `qwen-code.tool_call`, `qwen-code.api_request`, `qwen-code.api_response`, `qwen-code.file_operation`, `qwen-code.user_prompt`, .... Claude Code also defines `claude_code.lines_of_code.count`, `claude_code.commit.count`, `claude_code.pull_request.count` and `claude_code.code_edit_tool.decision`, which only appear after edits, commits or pull requests.
 
-The screenshots were taken from this stack with real sessions run on the author's machine: Claude Code (`make demo`), `codex exec`, `gemini -p` and Qwen Code 0.27.4 (`qwen -p`, against a local OpenAI-compatible mock model server with a dummy key), then `make screenshots`. The demo GIF at the top is a headless Chromium recording of the same dashboards during one such run, only trimmed and sped up; `docs/demo.mp4` is its source.
+The screenshots were taken from this stack with real sessions run on the author's machine: Claude Code (`make demo`), `codex exec`, `gemini -p` and Qwen Code 0.27.4 (`qwen -p`, against a local OpenAI-compatible mock model server with a dummy key), then `make screenshots`. They show Grafana 12.4 from the v0.2.0 stack; the panels are the same in Grafana 13. The demo GIF at the top is a headless Chromium recording of the same dashboards during one such run, only trimmed and sped up; `docs/demo.mp4` is its source.
 
 ### Import from grafana.com
 
@@ -130,7 +130,7 @@ In Grafana, open Dashboards -> New -> Import, enter the ID and pick your Prometh
 DeepSeek, Z.ai (GLM), Moonshot (Kimi), MiniMax and Alibaba Model Studio publish guides for running Claude Code against their Anthropic-compatible APIs through `ANTHROPIC_BASE_URL`. Claude Code then exports the same telemetry as usual, and the kit receives it without changes. What the dashboards show, measured with Claude Code 2.1.325 against a local mock of such an endpoint (not yet against the providers themselves):
 
 - Token counts are exact: they are the usage numbers the endpoint returns.
-- Cost is not. Claude Code computes cost locally at Anthropic rates. A model ID it does not know (`deepseek-chat`, `glm-4.6`) is priced at the rate of its default model ($4 input, $20 output, $0.20 cache read per million tokens in 2.1.325). When the provider maps Claude model IDs on its side (Claude Code sends `claude-opus-5-5`, the provider runs its own model), the metrics say `claude-opus-5-5` at Claude list price. The model that answered appears only in the `api_request` event's `model`, and only if the provider returns its real name.
+- Cost is not. Claude Code computes cost locally at Anthropic rates. A model ID it does not know (`deepseek-chat`, `glm-4.6`) is priced at the rate of its default model ($4 input, $20 output, $0.20 cache read per million tokens in 2.1.325, the list price of Claude Opus 5.5). When the provider maps Claude model IDs on its side (Claude Code sends `claude-opus-5-5`, the provider runs its own model), the metrics say `claude-opus-5-5` at Claude list price. The model that answered appears only in the `api_request` event's `model`, and only if the provider returns its real name.
 - Every metric, event and span of such a session carries `anthropic.custom_base_url=true` (Prometheus label `anthropic_custom_base_url`). The kit keeps it.
 
 What the collector does with it:
@@ -190,7 +190,7 @@ Perses starts on <http://localhost:8080> with the project `agent-otel-kit`, glob
 - To see raw data, start with `make up-debug` and run `docker compose logs -f otel-collector`.
 - `make test-collector` runs the collector config against payloads recorded from Codex, Gemini CLI, Qwen Code and Claude Code (in `collector/testdata/`) and checks the normalization, the tool histogram, the redaction, and the Claude Code model suffix and cost basis.
 - Restarting the collector resets its delta-to-cumulative state; the dashboards treat that as a counter reset.
-- Memory limits: collector, Prometheus, Loki and Tempo 512 MiB each, Grafana 384 MiB, Perses 256 MiB.
+- Memory limits: collector, Prometheus, Loki, Tempo and Grafana 512 MiB each, Perses 256 MiB.
 - `make clean` stops the stack and deletes its volumes.
 
 ## Layout
@@ -257,7 +257,7 @@ Grafana는 <http://localhost:3000>입니다(익명 읽기 허용, 대시보드�
 
 기본으로 수집하지 않는 것:
 
-- 프롬프트 내용, 모델 응답, 도구 인자, 도구 출력, 파일 경로, 셸 명령, 오류 메시지(파일 경로가 들어갈 수 있는 `error.message`와 span 예외 메시지 포함). 에이전트도 옵트인(`OTEL_LOG_USER_PROMPTS`, `OTEL_LOG_TOOL_DETAILS`, Codex `log_user_prompt`, Gemini·Qwen Code `logPrompts`)하지 않으면 대부분 가립니다. collector의 `transform/redact`가 이 속성들을 한 번 더 지우므로, 에이전트 쪽 스위치를 실수로 켜도 내용은 저장되지 않습니다. 남기려면 collector 환경 변수 `AGENT_OTEL_KIT_CAPTURE_CONTENT=true`를 설정합니다.
+- 프롬프트 내용, 모델 응답, 도구 인자, 도구 출력, 파일 경로, 셸 명령, 오류 메시지(파일 경로가 들어갈 수 있는 `error.message`와 span 예외 메시지 포함). 에이전트도 옵트인(`OTEL_LOG_USER_PROMPTS`, `OTEL_LOG_ASSISTANT_RESPONSES`, `OTEL_LOG_TOOL_DETAILS`, Codex `log_user_prompt`·`log_agent_responses`, Gemini·Qwen Code `logPrompts`)하지 않으면 대부분 가립니다. collector의 `transform/redact`가 이 속성들을 한 번 더 지우므로, 에이전트 쪽 스위치를 실수로 켜도 내용은 저장되지 않습니다. 남기려면 collector 환경 변수 `AGENT_OTEL_KIT_CAPTURE_CONTENT=true`를 설정합니다.
 - 프로세스 명령줄(`process.command_args`). Gemini CLI가 resource 속성으로 보내는데, `gemini -p "..."`로 실행하면 프롬프트가 들어 있습니다.
 - `user.email`. Claude Code는 모든 데이터에 계정 이메일을 붙이고, Gemini CLI도 Google 로그인 시 그렇다고 문서에 적혀 있습니다(API 키로는 보내지 않았습니다). collector가 지웁니다. 남기려면 `AGENT_OTEL_KIT_KEEP_EMAIL=true`입니다.
 - Gemini CLI와 Qwen Code는 기본값으로 프롬프트를 기록하므로 `setup gemini`와 `setup qwen`이 `logPrompts: false`를 씁니다. Qwen Code는 프롬프트 기록을 꺼도 백그라운드 서브에이전트의 최종 답변(`result`, `execution_summary`)을 보내는데, collector가 이것도 지웁니다.
@@ -283,7 +283,7 @@ Qwen Code는 기본으로 OTLP/gRPC(`otlpProtocol: "grpc"`, `otlpEndpoint: "http
 
 | 에이전트 | 상태 |
 |---|---|
-| Claude Code 2.1.325 | 실제 스택에서 확인: 메트릭, 이벤트, 트레이스(트레이스 베타 플래그 사용). |
+| Claude Code 2.1.332 | 실제 스택에서 확인: 메트릭, 이벤트, 트레이스(트레이스 베타 플래그 사용). Claude Desktop의 Code 탭에서 시작한 세션은 `service.name`을 `claude-code-desktop`으로 보내며(2.1.332부터) `claude-code`로 셉니다. Claude Desktop 자체가 아니라 `OTEL_SERVICE_NAME=claude-code-desktop`으로 돌린 `claude -p` 세션으로 확인했습니다. |
 | Codex 0.169.0 (`codex exec`) | `setup codex`로 실제 스택에서 확인: 메트릭, 이벤트, 트레이스. 토큰은 `codex.turn.token_usage` 히스토그램, 세션은 `codex.thread.started`, 도구 호출은 `codex.tool_result` 이벤트에서 옵니다. 비용 메트릭은 없습니다. Codex 메트릭에는 세션 ID가 없어 세션별 표에는 Codex 세션이 나오지 않습니다. |
 | Gemini CLI 0.68.0 (`gemini -p`, API 키) | `setup gemini`로 실제 스택에서 확인: 메트릭, 이벤트, 트레이스. 도구 호출은 `gemini_cli.tool_call` 이벤트에서 옵니다. 비용 메트릭은 없습니다. |
 | Qwen Code 0.27.4 (`qwen -p`, OpenAI 호환 인증) | `setup qwen`(gRPC)과 `setup qwen --protocol http`로 실제 스택에서 확인: 메트릭, 이벤트, 트레이스, `read_file` 호출 하나와 거부된 셸 호출 하나. 도구 호출은 `qwen-code.tool_call` 이벤트에서 옵니다. 비용 메트릭은 없습니다. 모델 서버는 실제 provider가 아니라 dummy 키를 쓰는 로컬 OpenAI 호환 mock이었습니다. |
@@ -294,7 +294,7 @@ Qwen Code는 기본으로 OTLP/gRPC(`otlpProtocol: "grpc"`, `otlpEndpoint: "http
 
 Claude Code, Codex, Gemini CLI는 기본적으로 카운터를 delta temporality로 내보내는데(매번 지난 전송 이후 증가분만 보냄. Qwen Code는 누적 카운터를 보냄), Prometheus는 누적(cumulative) 카운터만 저장하기 때문에 OTLP를 그대로 Prometheus로 보내면 값이 버려지거나 잘못 읽힙니다. collector의 `delta_to_cumulative` processor가 Prometheus exporter 앞에서 시계열별 누적 합계를 유지하므로 에이전트 기본값을 바꿀 필요가 없습니다.
 
-`compose.yaml`의 관련 Prometheus 설정 두 가지: `created-timestamp-zero-ingestion`은 시계열이 시작될 때 0 샘플을 넣어 짧은 세션의 첫 전송도 셉니다. `promql-extended-range-selectors`는 `increase(x[$__range] anchored)`를 쓸 수 있게 해서, 대시보드가 `increase()`의 외삽 없이 정확한 합계를 보여 줍니다.
+`compose.yaml`의 관련 Prometheus 설정: `created-timestamp-zero-ingestion`은 시계열이 시작될 때 0 샘플을 넣어 짧은 세션의 첫 전송도 셉니다. 대시보드는 `increase(x[$__range] anchored)`로 `increase()`의 외삽 없이 정확한 합계를 보여 줍니다. `anchored`는 Prometheus 3.16부터 항상 켜져 있습니다(그 전 버전은 `--enable-feature=promql-extended-range-selectors` 필요).
 
 ### 대시보드
 
@@ -306,7 +306,7 @@ Claude Code, Codex, Gemini CLI는 기본적으로 카운터를 delta temporality
 
 **Agent sessions and traces**: 세션별 비용과 토큰, Tempo의 interaction 트레이스, 트레이스 워터폴(Trace ID 칸에 ID 입력), 모델 요청 시간, 유형별 이벤트 수, 선택한 세션의 이벤트 흐름.
 
-모든 레이블은 각 에이전트가 설정하는 `service.name`에서 만든 `agent_name`(`claude-code`, `codex`, `gemini-cli`, `qwen-code`)으로 통일합니다. 바꾸려면 에이전트에 `OTEL_RESOURCE_ATTRIBUTES=agent.name=<이름>`을 설정합니다. Claude Code 자체의 `agent.name` 속성(서브에이전트 이름)과 Codex의 `agent_name` 속성(에이전트 경로, 메인 에이전트는 `/root`)은 `subagent.name`으로 남습니다. Codex의 `conversation.id`는 `session.id`로, `token_type`은 `type`으로 복사합니다.
+모든 레이블은 각 에이전트가 설정하는 `service.name`에서 만든 `agent_name`(`claude-code`, `codex`, `gemini-cli`, `qwen-code`)으로 통일합니다. Claude Desktop Code 탭의 `claude-code-desktop`도 `claude-code`로 셉니다. 둘은 Prometheus `job` 레이블과 Loki `service_name` 레이블로 구분됩니다. 바꾸려면 에이전트에 `OTEL_RESOURCE_ATTRIBUTES=agent.name=<이름>`을 설정합니다. Claude Code 자체의 `agent.name` 속성(서브에이전트 이름)과 Codex의 `agent_name` 속성(에이전트 경로, 메인 에이전트는 `/root`)은 `subagent.name`으로 남습니다. Codex의 `conversation.id`는 `session.id`로, `token_type`은 `type`으로 복사합니다.
 
 토큰 합계(Tokens 통계와 세션별 Tokens 열)에는 서로 겹치지 않는 유형만 더합니다. Codex는 캐시 입력을 `input`에, reasoning을 `output`에 포함해 세고, Gemini CLI는 `cache`를 `input`에, Qwen Code는 `cache`를 `input`에, OpenAI 호환 provider에서는 `thought`(reasoning)를 `output`에 포함해 세므로 이 부분(과 Codex의 `total`)은 다시 더하지 않습니다. Claude Code의 `cacheRead`, `cacheCreation`은 `input`과 별개라서 더합니다. 유형별 분석 패널에는 겹치는 유형을 포함해 모든 유형이 표시됩니다.
 
@@ -318,11 +318,11 @@ Claude Code, Codex, Gemini CLI는 기본적으로 카운터를 delta temporality
 - Qwen Code는 프롬프트마다 `qwen-code.interaction` 트레이스를 하나 보냅니다. 백그라운드 서브에이전트(메모리 추출기 등)의 모델 호출은 별도의 `qwen-code.llm_request` 트레이스로 오며, 트레이스 패널에는 나오지 않습니다.
 - Qwen Code는 `~/.qwen/settings.json`에 `"telemetry": {"metrics": {"includeSessionId": true}}`가 있을 때(또는 `QWEN_TELEMETRY_METRICS_INCLUDE_SESSION_ID=true`)만 메트릭에 `session.id`를 붙입니다. 세션마다 새 시계열이 생긴다고 Qwen Code가 경고하므로 setup은 켜지 않고, 켜지 않으면 세션별 표에 Qwen Code 세션이 나오지 않습니다. 이벤트와 span에는 항상 `session.id`가 있습니다.
 
-Prometheus에 실제로 들어온 메트릭 이름. Claude Code 2.1.325: `claude_code_cost_usage_USD_total`, `claude_code_token_usage_tokens_total`, `claude_code_session_count_total`, `claude_code_active_time_seconds_total`. Codex 0.169.0(짧은 `codex exec` 실행에서 메트릭 74종) 중: `codex_turn_token_usage_{bucket,count,sum}`(레이블 `token_type`), `codex_thread_started_total`, `codex_tool_call_total`, `codex_turn_e2e_duration_ms_milliseconds_*`. Gemini CLI 0.68.0: `gemini_cli_token_usage_total`(레이블 `type`: `input`, `output`, `thought`, `cache`, `tool`), `gemini_cli_session_count_total`, `gemini_cli_tool_call_count_total`, `gemini_cli_api_request_count_total`. Qwen Code 0.27.4: `qwen_code_token_usage_total`(레이블 `type`: `input`, `output`, `thought`, `cache`), `qwen_code_session_count_total`, `qwen_code_tool_call_count_total`(레이블 `function_name`, `decision`, `success`), `qwen_code_api_request_count_total`, `qwen_code_api_request_latency_milliseconds_*`. collector가 만드는 것: `agent_otel_kit_tool_duration_milliseconds_{bucket,count,sum}`. Claude Code에는 `claude_code.lines_of_code.count`, `claude_code.commit.count`, `claude_code.pull_request.count`, `claude_code.code_edit_tool.decision`도 있지만 편집, 커밋, PR이 있어야 나타납니다.
+Prometheus에 실제로 들어온 메트릭 이름. Claude Code 2.1.332: `claude_code_cost_usage_USD_total`, `claude_code_token_usage_tokens_total`, `claude_code_session_count_total`, `claude_code_active_time_seconds_total`. Codex 0.169.0(짧은 `codex exec` 실행에서 메트릭 74종) 중: `codex_turn_token_usage_{bucket,count,sum}`(레이블 `token_type`), `codex_thread_started_total`, `codex_tool_call_total`, `codex_turn_e2e_duration_ms_milliseconds_*`. Gemini CLI 0.68.0: `gemini_cli_token_usage_total`(레이블 `type`: `input`, `output`, `thought`, `cache`, `tool`), `gemini_cli_session_count_total`, `gemini_cli_tool_call_count_total`, `gemini_cli_api_request_count_total`. Qwen Code 0.27.4: `qwen_code_token_usage_total`(레이블 `type`: `input`, `output`, `thought`, `cache`), `qwen_code_session_count_total`, `qwen_code_tool_call_count_total`(레이블 `function_name`, `decision`, `success`), `qwen_code_api_request_count_total`, `qwen_code_api_request_latency_milliseconds_*`. collector가 만드는 것: `agent_otel_kit_tool_duration_milliseconds_{bucket,count,sum}`. Claude Code에는 `claude_code.lines_of_code.count`, `claude_code.commit.count`, `claude_code.pull_request.count`, `claude_code.code_edit_tool.decision`도 있지만 편집, 커밋, PR이 있어야 나타납니다.
 
-Loki에서 본 이벤트 이름: Claude Code `tool_result`, `tool_decision`, `api_request`, `user_prompt` 등; Codex `codex.tool_result`, `codex.tool_decision`, `codex.sse_event`, `codex.api_request`, `codex.user_prompt` 등; Gemini CLI `gemini_cli.tool_call`, `gemini_cli.api_request`, `gemini_cli.api_response`, `gemini_cli.file_operation`, `gemini_cli.user_prompt` 등; Qwen Code `qwen-code.tool_call`, `qwen-code.api_request`, `qwen-code.api_response`, `qwen-code.file_operation`, `qwen-code.user_prompt` 등.
+Loki에서 본 이벤트 이름: Claude Code `tool_result`, `tool_decision`, `api_request`, `user_prompt`, `assistant_response`(`OTEL_LOG_ASSISTANT_RESPONSES=1`이 아니면 길이만) 등; Codex `codex.tool_result`, `codex.tool_decision`, `codex.sse_event`, `codex.api_request`, `codex.user_prompt` 등; Gemini CLI `gemini_cli.tool_call`, `gemini_cli.api_request`, `gemini_cli.api_response`, `gemini_cli.file_operation`, `gemini_cli.user_prompt` 등; Qwen Code `qwen-code.tool_call`, `qwen-code.api_request`, `qwen-code.api_response`, `qwen-code.file_operation`, `qwen-code.user_prompt` 등.
 
-스크린샷은 작성자 컴퓨터에서 실제 세션을 돌린 이 스택에서 찍었습니다: Claude Code(`make demo`), `codex exec`, `gemini -p`, Qwen Code 0.27.4(`qwen -p`, dummy 키를 쓰는 로컬 OpenAI 호환 mock 모델 서버 대상), 그다음 `make screenshots`. 맨 위 데모 GIF는 그런 실행 한 번 동안 같은 대시보드를 headless Chromium으로 녹화한 것으로, 자르기와 배속만 했습니다. 원본은 `docs/demo.mp4`입니다.
+스크린샷은 작성자 컴퓨터에서 실제 세션을 돌린 이 스택에서 찍었습니다: Claude Code(`make demo`), `codex exec`, `gemini -p`, Qwen Code 0.27.4(`qwen -p`, dummy 키를 쓰는 로컬 OpenAI 호환 mock 모델 서버 대상), 그다음 `make screenshots`. v0.2.0 스택의 Grafana 12.4 화면이며, 패널은 Grafana 13에서도 같습니다. 맨 위 데모 GIF는 그런 실행 한 번 동안 같은 대시보드를 headless Chromium으로 녹화한 것으로, 자르기와 배속만 했습니다. 원본은 `docs/demo.mp4`입니다.
 
 #### grafana.com에서 가져오기
 
@@ -341,7 +341,7 @@ Grafana에서 Dashboards -> New -> Import를 열고 ID를 입력한 뒤 Promethe
 DeepSeek, Z.ai(GLM), Moonshot(Kimi), MiniMax, Alibaba Model Studio는 `ANTHROPIC_BASE_URL`로 자기 Anthropic 호환 API에 Claude Code를 붙이는 가이드를 냅니다. 이때도 Claude Code는 평소와 같은 텔레메트리를 보내고, kit은 그대로 받습니다. 대시보드에 보이는 것(Claude Code 2.1.325와 로컬 mock 엔드포인트로 측정, 실제 provider로는 아직 확인하지 않음):
 
 - 토큰 수는 정확합니다. 엔드포인트가 돌려준 usage 숫자 그대로입니다.
-- 비용은 아닙니다. Claude Code는 비용을 Anthropic 단가로 직접 계산합니다. 모르는 모델 ID(`deepseek-chat`, `glm-4.6`)에는 기본 모델 단가를 씁니다(2.1.325 기준 100만 토큰당 input $4, output $20, cache read $0.20). provider가 Claude 모델 ID를 자기 쪽에서 바꿔 주는 경우(Claude Code는 `claude-opus-5-5`를 보내고 provider는 자기 모델로 처리) 메트릭에는 Claude list 가격의 `claude-opus-5-5`로 찍힙니다. 실제로 응답한 모델은 `api_request` 이벤트의 `model`에만 남고, 그것도 provider가 실제 이름을 돌려줄 때만입니다.
+- 비용은 아닙니다. Claude Code는 비용을 Anthropic 단가로 직접 계산합니다. 모르는 모델 ID(`deepseek-chat`, `glm-4.6`)에는 기본 모델 단가를 씁니다(2.1.325 기준 100만 토큰당 input $4, output $20, cache read $0.20, Claude Opus 5.5의 list 가격). provider가 Claude 모델 ID를 자기 쪽에서 바꿔 주는 경우(Claude Code는 `claude-opus-5-5`를 보내고 provider는 자기 모델로 처리) 메트릭에는 Claude list 가격의 `claude-opus-5-5`로 찍힙니다. 실제로 응답한 모델은 `api_request` 이벤트의 `model`에만 남고, 그것도 provider가 실제 이름을 돌려줄 때만입니다.
 - 이런 세션의 모든 메트릭, 이벤트, span에는 `anthropic.custom_base_url=true`(Prometheus 레이블 `anthropic_custom_base_url`)가 붙습니다. kit은 이 값을 그대로 둡니다.
 
 collector가 하는 일:
@@ -399,7 +399,7 @@ Perses가 <http://localhost:8080>에서 `agent-otel-kit` 프로젝트, Prometheu
 - 원본 데이터를 보려면 `make up-debug`로 띄우고 `docker compose logs -f otel-collector`를 봅니다.
 - `make test-collector`는 Codex, Gemini CLI, Qwen Code, Claude Code에서 기록한 payload(`collector/testdata/`)로 collector 설정을 돌려 정규화, 도구 히스토그램, 가림 처리, Claude Code 모델 suffix와 cost basis를 확인합니다.
 - collector를 재시작하면 delta→cumulative 상태가 초기화되고, 대시보드는 이를 카운터 리셋으로 처리합니다.
-- 메모리 상한: collector, Prometheus, Loki, Tempo 각 512 MiB, Grafana 384 MiB, Perses 256 MiB.
+- 메모리 상한: collector, Prometheus, Loki, Tempo, Grafana 각 512 MiB, Perses 256 MiB.
 - `make clean`은 스택을 멈추고 볼륨을 지웁니다.
 
 ### 개발

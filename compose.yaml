@@ -5,13 +5,13 @@
 #
 # Every port is bound to 127.0.0.1. Images are pinned by tag and by the
 # multi-arch index digest they were verified with; memory limits keep the
-# whole stack under about 2.5 GiB.
+# whole stack under about 2.8 GiB.
 
 name: agent-otel-kit
 
 services:
   otel-collector:
-    image: otel/opentelemetry-collector-contrib:0.164.0@sha256:340c9ca6a36617084c6661bdc4f0fe92b7cda5a805d61673ec8db375fddc522b
+    image: otel/opentelemetry-collector-contrib:0.166.0@sha256:3e18fe04181de50bdd72e23ad4a4d6214b54351e63d496f1c58127cc4541ad7f
     command: ["--config=/etc/otelcol/config.yaml"]
     environment:
       AGENT_OTEL_KIT_CAPTURE_CONTENT: ${AGENT_OTEL_KIT_CAPTURE_CONTENT:-false}
@@ -30,12 +30,12 @@ services:
     restart: unless-stopped
 
   prometheus:
-    image: prom/prometheus:v3.15.1@sha256:fa3302279710be2f21a8301ec17a8b4f2301fd829bd113839b3b6b02b6f191a2
+    image: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
       - --storage.tsdb.retention.time=30d
-      - --enable-feature=created-timestamp-zero-ingestion,promql-extended-range-selectors
+      - --enable-feature=created-timestamp-zero-ingestion
       - --web.enable-lifecycle
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
@@ -46,7 +46,7 @@ services:
     restart: unless-stopped
 
   loki:
-    image: grafana/loki:3.7.9@sha256:0db216b630ae1f348a1584c67f3cead8b4c1fc839169a39501db664744158e28
+    image: grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
     command: ["-config.file=/etc/loki/config.yaml"]
     volumes:
       - ./loki/config.yaml:/etc/loki/config.yaml:ro
@@ -69,7 +69,7 @@ services:
     restart: unless-stopped
 
   grafana:
-    image: grafana/grafana:12.4.14@sha256:ae509d9ae8c1021ca32ec370a9ca975d40165eda9fccd1e1102d317ff8787cd7
+    image: grafana/grafana:13.3.2@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101
     environment:
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
@@ -89,11 +89,11 @@ services:
       - prometheus
       - loki
       - tempo
-    mem_limit: 384m
+    mem_limit: 512m        # Grafana 13 needs about twice the memory of 12.4
     restart: unless-stopped
 
   perses:
-    image: persesdev/perses:v0.55.0@sha256:bda9946544da8086cfd2e34d586ca17036b1e8f53b4a52530773bc5b93f721c0
+    image: persesdev/perses:v0.55.1@sha256:292605f009770f07aa17217e70f877fabbc74858d0af9054d395064e1c411c06
     profiles: ["perses"]
     command: ["--config=/etc/perses/config.yaml"]
     volumes:

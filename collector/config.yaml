@@ -55,15 +55,18 @@ processors:
 
   # agent.name is the one label every dashboard groups by. It is derived from
   # service.name, which each agent sets itself:
-  #   claude-code -> claude-code, codex_* / codex-* -> codex, gemini-cli -> gemini-cli,
-  #   qwen-code -> qwen-code
+  #   claude-code, claude-code-desktop -> claude-code, codex_* / codex-* -> codex,
+  #   gemini-cli -> gemini-cli, qwen-code -> qwen-code
+  # Claude Code 2.1.332 and later name sessions started from the Code tab of
+  # Claude Desktop claude-code-desktop; service.name keeps that distinction
+  # (Prometheus job label, Loki service_name label).
   # A value set explicitly through OTEL_RESOURCE_ATTRIBUTES=agent.name=... wins.
   transform/agent:
     error_mode: ignore
     metric_statements:
       - context: resource
         statements: &agent_resource
-          - set(resource.attributes["agent.name"], "claude-code") where resource.attributes["agent.name"] == nil and resource.attributes["service.name"] == "claude-code"
+          - set(resource.attributes["agent.name"], "claude-code") where resource.attributes["agent.name"] == nil and IsMatch(resource.attributes["service.name"], "^claude-code(-desktop)?$")
           - set(resource.attributes["agent.name"], "codex") where resource.attributes["agent.name"] == nil and IsMatch(resource.attributes["service.name"], "^codex")
           - set(resource.attributes["agent.name"], "gemini-cli") where resource.attributes["agent.name"] == nil and resource.attributes["service.name"] == "gemini-cli"
           - set(resource.attributes["agent.name"], "qwen-code") where resource.attributes["agent.name"] == nil and resource.attributes["service.name"] == "qwen-code"
@@ -81,7 +84,7 @@ processors:
           # provider guides write model IDs with a context-window suffix
           # (deepseek-flash[1m]); Claude Code sends the ID without it but keeps
           # it in telemetry. Strip it so one model is one series.
-          - replace_pattern(datapoint.attributes["model"], "\\[[0-9]+[kKmM]\\]$", "") where resource.attributes["service.name"] == "claude-code" and datapoint.attributes["model"] != nil
+          - replace_pattern(datapoint.attributes["model"], "\\[[0-9]+[kKmM]\\]$", "") where IsMatch(resource.attributes["service.name"], "^claude-code(-desktop)?$") and datapoint.attributes["model"] != nil
           # cost.basis says how far to trust claude_code.cost.usage:
           #   list       priced by Claude Code at Anthropic list price.
           #   estimated  the request went to ANTHROPIC_BASE_URL or a gateway
@@ -129,16 +132,16 @@ processors:
           # Claude Code model suffix and cost basis, as for metrics above.
           # Claude Code 2.1.325 logs the response model here, which has no
           # suffix; the rule covers versions that log the requested ID.
-          - replace_pattern(log.attributes["model"], "\\[[0-9]+[kKmM]\\]$", "") where resource.attributes["service.name"] == "claude-code" and log.attributes["model"] != nil
-          - set(log.attributes["cost.basis"], "estimated") where resource.attributes["service.name"] == "claude-code" and log.attributes["cost_usd"] != nil and log.attributes["cost.basis"] == nil and log.attributes["anthropic.custom_base_url"] == true
-          - set(log.attributes["cost.basis"], "list") where resource.attributes["service.name"] == "claude-code" and log.attributes["cost_usd"] != nil and log.attributes["cost.basis"] == nil
+          - replace_pattern(log.attributes["model"], "\\[[0-9]+[kKmM]\\]$", "") where IsMatch(resource.attributes["service.name"], "^claude-code(-desktop)?$") and log.attributes["model"] != nil
+          - set(log.attributes["cost.basis"], "estimated") where IsMatch(resource.attributes["service.name"], "^claude-code(-desktop)?$") and log.attributes["cost_usd"] != nil and log.attributes["cost.basis"] == nil and log.attributes["anthropic.custom_base_url"] == true
+          - set(log.attributes["cost.basis"], "list") where IsMatch(resource.attributes["service.name"], "^claude-code(-desktop)?$") and log.attributes["cost_usd"] != nil and log.attributes["cost.basis"] == nil
     trace_statements:
       - context: resource
         statements: *agent_resource
       - context: span
         statements:
-          - replace_pattern(span.attributes["model"], "\\[[0-9]+[kKmM]\\]$", "") where resource.attributes["service.name"] == "claude-code" and span.attributes["model"] != nil
-          - replace_pattern(span.attributes["gen_ai.request.model"], "\\[[0-9]+[kKmM]\\]$", "") where resource.attributes["service.name"] == "claude-code" and span.attributes["gen_ai.request.model"] != nil
+          - replace_pattern(span.attributes["model"], "\\[[0-9]+[kKmM]\\]$", "") where IsMatch(resource.attributes["service.name"], "^claude-code(-desktop)?$") and span.attributes["model"] != nil
+          - replace_pattern(span.attributes["gen_ai.request.model"], "\\[[0-9]+[kKmM]\\]$", "") where IsMatch(resource.attributes["service.name"], "^claude-code(-desktop)?$") and span.attributes["gen_ai.request.model"] != nil
 
   # Content is never collected unless AGENT_OTEL_KIT_CAPTURE_CONTENT=true.
   # The agents already redact most of these by default; this is the second

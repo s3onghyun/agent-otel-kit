@@ -23,6 +23,14 @@
 # deepseek-flash (no suffix) in the same request with the same timestamps, as
 # when a provider guide sets OPUS/SONNET to deepseek-flash[1m] and HAIKU to
 # deepseek-flash. After the suffix strip both must add up to one point.
+# claude-desktop-*.json is derived, not recorded: session 03 as session ...06
+# with service.name claude-code-desktop, the name Claude Code 2.1.332 and later
+# give sessions started from the Code tab of Claude Desktop. It must be
+# normalized like a terminal session. Its assistant_response record (with
+# response text and response_length, as OTEL_LOG_ASSISTANT_RESPONSES=1 sends
+# it) and the codex.agent_response record in codex-logs.json (response,
+# response_length, response_truncated, as log_agent_responses sends it) are
+# derived from the documented event shapes, not recorded.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -130,6 +138,12 @@ for res, a in log_of("codex.tool_decision"):
 tok = [(a.get("type"), dp.get("sum")) for n, r, a, dp in points if n == "codex.turn.token_usage"]
 check(sorted(tok) == [("input", 7019), ("output", 225)], f"codex token points (type, sum) = {sorted(tok)}")
 
+recs = log_of("codex.agent_response")
+check(len(recs) == 1, f"codex.agent_response records: {len(recs)}")
+for res, a in recs:
+    check("response" not in a, "codex.agent_response response not redacted")
+    check(a.get("response_length") == "27", f"codex.agent_response response_length = {a.get('response_length')}")
+
 # Gemini CLI
 recs = log_of("gemini_cli.tool_call")
 check(len(recs) == 1, f"gemini_cli.tool_call records: {len(recs)}")
@@ -215,6 +229,7 @@ want = {
     sess(3): ("deepseek-flash", "estimated", True, 0.0081),
     sess(4): ("deepseek-flash", "managed", True, 0.0002715),
     sess(5): ("deepseek-flash", "estimated", True, 0.00891),
+    sess(6): ("deepseek-flash", "estimated", True, 0.0081),
 }
 cost = {k: v[:3] + (round(v[3], 12),) for k, v in cost.items()}
 check(len([1 for n, r, a, dp in points if n == "claude_code.cost.usage"]) == len(want), "claude cost points not one per session")
@@ -235,9 +250,24 @@ check(tok == [("deepseek-flash", "cacheCreation", 0), ("deepseek-flash", "cacheR
 check(not any("cost.basis" in a for n, r, a, dp in points if n == "claude_code.token.usage" and a.get("session.id") != sess(4)),
       "cost.basis set on token points")
 
+# Claude Desktop (service.name claude-code-desktop) counts as claude-code.
+desk = [a.get("agent.name") for n, r, a, dp in points if r.get("service.name") == "claude-code-desktop"]
+check(desk and set(desk) == {"claude-code"}, f"claude-code-desktop metric agent.name = {sorted(set(desk))}")
+desk = [r.get("agent.name") for r, a in logs if r.get("service.name") == "claude-code-desktop"]
+check(desk and set(desk) == {"claude-code"}, f"claude-code-desktop log agent.name = {sorted(set(desk))}")
+desk = [r.get("agent.name") for n, r, a in spans if r.get("service.name") == "claude-code-desktop"]
+check(desk and set(desk) == {"claude-code"}, f"claude-code-desktop span agent.name = {sorted(set(desk))}")
+
+recs = log_of("assistant_response")
+check(len(recs) == 1, f"claude assistant_response records: {len(recs)}")
+for res, a in recs:
+    check("response" not in a, "claude assistant_response response not redacted")
+    check(a.get("response_length") == "38", f"claude assistant_response response_length = {a.get('response_length')}")
+
 reqs = {a.get("session.id"): (a.get("model"), a.get("cost.basis")) for r, a in log_of("api_request")}
 check(reqs == {sess(1): ("deepseek-chat", "estimated"), sess(2): ("glm-4.6", "estimated"),
-               sess(3): ("deepseek-flash", "estimated"), sess(4): ("deepseek-flash", "managed")},
+               sess(3): ("deepseek-flash", "estimated"), sess(4): ("deepseek-flash", "managed"),
+               sess(6): ("deepseek-flash", "estimated")},
       f"claude api_request (model, cost.basis) = {reqs}")
 
 spans = []
@@ -248,7 +278,8 @@ for batch in lines("traces.json"):
                 spans.append((sp["name"], attrs(sp.get("attributes"))))
 llm = {a.get("session.id"): (a.get("model"), a.get("gen_ai.request.model")) for n, a in spans if n == "claude_code.llm_request"}
 check(llm == {sess(1): ("deepseek-chat",) * 2, sess(2): ("claude-opus-5-5",) * 2,
-              sess(3): ("deepseek-flash",) * 2, sess(4): ("deepseek-flash",) * 2},
+              sess(3): ("deepseek-flash",) * 2, sess(4): ("deepseek-flash",) * 2,
+              sess(6): ("deepseek-flash",) * 2},
       f"claude llm_request span (model, gen_ai.request.model) = {llm}")
 
 if fails:
