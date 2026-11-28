@@ -211,7 +211,7 @@ scripts/                   demo.sh (real claude -p sessions), screenshots.sh,
 
 ## Development
 
-Checks to run before a pull request, and a checklist for collector config changes: [CONTRIBUTING.md](CONTRIBUTING.md).
+Contributions are welcome. Start with a [good first issue](https://github.com/s3onghyun/agent-otel-kit/issues?q=is%3Aopen+label%3A%22good+first+issue%22); comment on an issue to claim it and a maintainer assigns it to you. `make lint test` needs only Go; `make validate`, `make check-collector-warnings` and `make test-collector` need Docker. CI runs the same checks on every pull request, forks included. Setup, checks and a checklist for collector config changes: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 License: Apache-2.0.
 
@@ -404,6 +404,6 @@ Perses가 <http://localhost:8080>에서 `agent-otel-kit` 프로젝트, Prometheu
 
 ### 개발
 
-pull request 전에 돌릴 검사와 collector 설정 변경 체크리스트는 [CONTRIBUTING.md](CONTRIBUTING.md)에 있습니다.
+기여를 환영합니다. [good first issue](https://github.com/s3onghyun/agent-otel-kit/issues?q=is%3Aopen+label%3A%22good+first+issue%22)부터 시작해 보세요. 이슈에 댓글을 남기면 메인테이너가 이슈를 할당해 드립니다. `make lint test`는 Go만 있으면 되고, `make validate`, `make check-collector-warnings`, `make test-collector`는 Docker가 필요합니다. CI는 fork에서 온 것을 포함해 모든 pull request에서 같은 검사를 돌립니다. 준비, 검사, collector 설정 변경 체크리스트는 [CONTRIBUTING.md](CONTRIBUTING.md)에 있습니다.
 
 라이선스: Apache-2.0.
