@@ -191,6 +191,78 @@
               "flags": 1,
               "traceId": "ff4c90627ffb33fe5079ab22cf7f3e29",
               "spanId": "cd555608d0b55b64"
+            },
+            {
+              "timeUnixNano": "1794844319380000000",
+              "observedTimeUnixNano": "1794844319380000000",
+              "body": {
+                "stringValue": "claude_code.assistant_response"
+              },
+              "attributes": [
+                {
+                  "key": "user.id",
+                  "value": {
+                    "stringValue": "0000000000000000000000000000000000000000000000000000000000000000"
+                  }
+                },
+                {
+                  "key": "session.id",
+                  "value": {
+                    "stringValue": "00000000-0000-4000-8000-000000000006"
+                  }
+                },
+                {
+                  "key": "terminal.type",
+                  "value": {
+                    "stringValue": "dumb"
+                  }
+                },
+                {
+                  "key": "prompt.id",
+                  "value": {
+                    "stringValue": "00000000-0000-4000-9000-000000000003"
+                  }
+                },
+                {
+                  "key": "event.name",
+                  "value": {
+                    "stringValue": "assistant_response"
+                  }
+                },
+                {
+                  "key": "event.timestamp",
+                  "value": {
+                    "stringValue": "2026-11-16T15:51:59.380Z"
+                  }
+                },
+                {
+                  "key": "event.sequence",
+                  "value": {
+                    "intValue": "7"
+                  }
+                },
+                {
+                  "key": "model",
+                  "value": {
+                    "stringValue": "deepseek-flash"
+                  }
+                },
+                {
+                  "key": "response",
+                  "value": {
+                    "stringValue": "Here is the secret plan you asked for."
+                  }
+                },
+                {
+                  "key": "response_length",
+                  "value": {
+                    "intValue": "38"
+                  }
+                }
+              ],
+              "flags": 1,
+              "traceId": "ff4c90627ffb33fe5079ab22cf7f3e29",
+              "spanId": "cd555608d0b55b64"
             }
           ]
         }

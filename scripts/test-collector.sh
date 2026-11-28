@@ -26,7 +26,11 @@
 # claude-desktop-*.json is derived, not recorded: session 03 as session ...06
 # with service.name claude-code-desktop, the name Claude Code 2.1.332 and later
 # give sessions started from the Code tab of Claude Desktop. It must be
-# normalized like a terminal session.
+# normalized like a terminal session. Its assistant_response record (with
+# response text and response_length, as OTEL_LOG_ASSISTANT_RESPONSES=1 sends
+# it) and the codex.agent_response record in codex-logs.json (response,
+# response_length, response_truncated, as log_agent_responses sends it) are
+# derived from the documented event shapes, not recorded.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -133,6 +137,12 @@ for res, a in log_of("codex.tool_decision"):
 
 tok = [(a.get("type"), dp.get("sum")) for n, r, a, dp in points if n == "codex.turn.token_usage"]
 check(sorted(tok) == [("input", 7019), ("output", 225)], f"codex token points (type, sum) = {sorted(tok)}")
+
+recs = log_of("codex.agent_response")
+check(len(recs) == 1, f"codex.agent_response records: {len(recs)}")
+for res, a in recs:
+    check("response" not in a, "codex.agent_response response not redacted")
+    check(a.get("response_length") == "27", f"codex.agent_response response_length = {a.get('response_length')}")
 
 # Gemini CLI
 recs = log_of("gemini_cli.tool_call")
@@ -247,6 +257,12 @@ desk = [r.get("agent.name") for r, a in logs if r.get("service.name") == "claude
 check(desk and set(desk) == {"claude-code"}, f"claude-code-desktop log agent.name = {sorted(set(desk))}")
 desk = [r.get("agent.name") for n, r, a in spans if r.get("service.name") == "claude-code-desktop"]
 check(desk and set(desk) == {"claude-code"}, f"claude-code-desktop span agent.name = {sorted(set(desk))}")
+
+recs = log_of("assistant_response")
+check(len(recs) == 1, f"claude assistant_response records: {len(recs)}")
+for res, a in recs:
+    check("response" not in a, "claude assistant_response response not redacted")
+    check(a.get("response_length") == "38", f"claude assistant_response response_length = {a.get('response_length')}")
 
 reqs = {a.get("session.id"): (a.get("model"), a.get("cost.basis")) for r, a in log_of("api_request")}
 check(reqs == {sess(1): ("deepseek-chat", "estimated"), sess(2): ("glm-4.6", "estimated"),

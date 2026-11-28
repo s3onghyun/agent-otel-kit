@@ -21,4 +21,11 @@
    {"key":"agent_name","value":{"stringValue":"/root"}},
    {"key":"conversation.id","value":{"stringValue":"00000000-0000-7000-8000-000000000001"}},
    {"key":"output","value":{"stringValue":"cat: missing.txt: No such file or directory"}},
+   {"key":"model","value":{"stringValue":"test-model"}}]},
+  {"observedTimeUnixNano":"1794713449301000000","severityText":"INFO","severityNumber":9,"attributes":[
+   {"key":"event.name","value":{"stringValue":"codex.agent_response"}},
+   {"key":"response","value":{"stringValue":"The secret file is missing."}},
+   {"key":"response_length","value":{"intValue":"27"}},
+   {"key":"response_truncated","value":{"boolValue":false}},
+   {"key":"conversation.id","value":{"stringValue":"00000000-0000-7000-8000-000000000001"}},
    {"key":"model","value":{"stringValue":"test-model"}}]}]}]}]}
