@@ -76,8 +76,8 @@ type dashboard struct {
 }
 
 // rangeTotal is how much a cumulative counter grew inside the dashboard
-// time range. The anchored modifier (Prometheus
-// --enable-feature=promql-extended-range-selectors, see compose.yaml) takes
+// time range. The anchored modifier (always on since Prometheus 3.16;
+// older versions need --enable-feature=promql-extended-range-selectors) takes
 // the difference between the last sample and the sample at the start of the
 // range, handles counter resets and does not extrapolate like plain
 // increase(). Together with the zero sample Prometheus inserts for new

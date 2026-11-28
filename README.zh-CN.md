@@ -43,7 +43,7 @@ agent-otel-kit doctor
 
 默认不采集：
 
-- prompt 文本、模型回复、工具参数、工具输出、文件路径、shell 命令和错误信息（包括 `error.message` 和 span 异常信息，其中可能含有文件路径）。除非你主动开启（`OTEL_LOG_USER_PROMPTS`、`OTEL_LOG_TOOL_DETAILS`、Codex `log_user_prompt`、Gemini 和 Qwen Code 的 `logPrompts`），agent 本身已经会隐去其中大部分内容。collector 会在 `transform/redact` 中再次删除这些属性，因此即使误开了上述某个 agent 开关，内容也不会被存储。如需保留，在 collector 的环境变量中设置 `AGENT_OTEL_KIT_CAPTURE_CONTENT=true`。
+- prompt 文本、模型回复、工具参数、工具输出、文件路径、shell 命令和错误信息（包括 `error.message` 和 span 异常信息，其中可能含有文件路径）。除非你主动开启（`OTEL_LOG_USER_PROMPTS`、`OTEL_LOG_ASSISTANT_RESPONSES`、`OTEL_LOG_TOOL_DETAILS`、Codex `log_user_prompt` 和 `log_agent_responses`、Gemini 和 Qwen Code 的 `logPrompts`），agent 本身已经会隐去其中大部分内容。collector 会在 `transform/redact` 中再次删除这些属性，因此即使误开了上述某个 agent 开关，内容也不会被存储。如需保留，在 collector 的环境变量中设置 `AGENT_OTEL_KIT_CAPTURE_CONTENT=true`。
 - 进程命令行（`process.command_args`）。Gemini CLI 将其作为 resource 属性发送，而对于 `gemini -p "..."`，其中包含 prompt。
 - `user.email`。Claude Code 会在每个数据点上附加账户邮箱，Gemini CLI 的文档也说明使用 Google 登录时同样如此（使用 API key 时它没有发送）；除非设置 `AGENT_OTEL_KIT_KEEP_EMAIL=true`，collector 会将其删除。
 - 由于 Gemini CLI 和 Qwen Code 默认记录 prompt，`setup gemini` 和 `setup qwen` 会设置 `logPrompts: false`。即使关闭 prompt 记录，Qwen Code 仍会发送其后台 subagent 的最终回答（`result`、`execution_summary`）；collector 也会删除它们。
@@ -69,7 +69,7 @@ Qwen Code 默认使用 OTLP/gRPC（`otlpProtocol: "grpc"`、`otlpEndpoint: "http
 
 | Agent | 状态 |
 |---|---|
-| Claude Code 2.1.325 | 已在实际运行的栈上验证：指标、事件和链路（需开启 traces beta 标志）。 |
+| Claude Code 2.1.332 | 已在实际运行的栈上验证：指标、事件和链路（需开启 traces beta 标志）。从 Claude Desktop 的 Code 标签页启动的会话发送的 `service.name` 为 `claude-code-desktop`（2.1.332 起），计入 `claude-code`；这一点是用设置了 `OTEL_SERVICE_NAME=claude-code-desktop` 的 `claude -p` 会话验证的，而不是用 Claude Desktop 本身。 |
 | Codex 0.169.0（`codex exec`） | 已用 `setup codex` 在实际运行的栈上验证：指标、事件和链路。token 来自 `codex.turn.token_usage` 直方图，会话来自 `codex.thread.started`，工具调用来自 `codex.tool_result` 事件。没有费用指标。Codex 的指标不带会话 ID，因此按会话的表格中没有 Codex 会话。 |
 | Gemini CLI 0.68.0（`gemini -p`，API key） | 已用 `setup gemini` 在实际运行的栈上验证：指标、事件和链路。工具调用来自 `gemini_cli.tool_call` 事件。没有费用指标。 |
 | Qwen Code 0.27.4（`qwen -p`，OpenAI 兼容认证） | 已用 `setup qwen`（gRPC）和 `setup qwen --protocol http` 在实际运行的栈上验证：指标、事件和链路，包括一次 `read_file` 调用和一次被拒绝的 shell 调用。工具调用来自 `qwen-code.tool_call` 事件。没有费用指标。模型服务端是使用 dummy key 的本地 OpenAI 兼容 mock，而不是真实的 provider。 |
@@ -80,7 +80,7 @@ Qwen Code 默认使用 OTLP/gRPC（`otlpProtocol: "grpc"`、`otlpEndpoint: "http
 
 Claude Code、Codex 和 Gemini CLI 默认以 delta temporality 导出计数器（每次导出只携带自上次以来的增量；Qwen Code 发送累积计数器），而 Prometheus 只存储累积（cumulative）计数器，所以直接的 OTLP 到 Prometheus 路径会丢弃或误读这些数据。collector 的 `delta_to_cumulative` processor 在 Prometheus exporter 之前为每个序列维护累计总数，因此 agent 可以保留默认设置。
 
-`compose.yaml` 中两个相关的 Prometheus 设置：`created-timestamp-zero-ingestion` 在序列开始时插入一个零值样本，使短会话的第一次导出也能被计入；`promql-extended-range-selectors` 启用 `increase(x[$__range] anchored)`，仪表盘用它得到精确的总数，避免 `increase()` 的外推。
+`compose.yaml` 中相关的 Prometheus 设置：`created-timestamp-zero-ingestion` 在序列开始时插入一个零值样本，使短会话的第一次导出也能被计入。仪表盘用 `increase(x[$__range] anchored)` 得到精确的总数，避免 `increase()` 的外推；`anchored` 修饰符自 Prometheus 3.16 起始终开启（更早的版本需要 `--enable-feature=promql-extended-range-selectors`）。
 
 ## 仪表盘
 
@@ -98,7 +98,7 @@ Claude Code、Codex 和 Gemini CLI 默认以 delta temporality 导出计数器�
 
 ![Grafana：agent 会话与链路](docs/screenshots/grafana-sessions-traces.png)
 
-所有标签都统一为 `agent_name`（`claude-code`、`codex`、`gemini-cli`、`qwen-code`），由每个 agent 设置的 `service.name` 推导而来。在 agent 上设置 `OTEL_RESOURCE_ATTRIBUTES=agent.name=<name>` 可以覆盖它。Claude Code 自己的 `agent.name` 属性（subagent 名称）和 Codex 的 `agent_name` 属性（agent 路径，主 agent 为 `/root`）保留为 `subagent.name`。Codex 的 `conversation.id` 被复制到 `session.id`，其 `token_type` 被复制到 `type`。
+所有标签都统一为 `agent_name`（`claude-code`、`codex`、`gemini-cli`、`qwen-code`），由每个 agent 设置的 `service.name` 推导而来（Claude Desktop Code 标签页的 `claude-code-desktop` 也计入 `claude-code`；Prometheus 的 `job` 标签和 Loki 的 `service_name` 标签仍可区分两者）。在 agent 上设置 `OTEL_RESOURCE_ATTRIBUTES=agent.name=<name>` 可以覆盖它。Claude Code 自己的 `agent.name` 属性（subagent 名称）和 Codex 的 `agent_name` 属性（agent 路径，主 agent 为 `/root`）保留为 `subagent.name`。Codex 的 `conversation.id` 被复制到 `session.id`，其 `token_type` 被复制到 `type`。
 
 token 总数（Tokens 统计值和按会话的 Tokens 列）只累加互不重叠的 token 类型：Codex 把缓存输入计入 `input`、把 reasoning 计入 `output`，Gemini CLI 把 `cache` 计入 `input`，Qwen Code 把 `cache` 计入 `input`、并在 OpenAI 兼容 provider 下把 `thought`（reasoning）计入 `output`，因此这些部分（以及 Codex 的 `total`）不会被重复累加。Claude Code 的 `cacheRead` 和 `cacheCreation` 与 `input` 相互独立，会被累加。按类型的细分面板显示所有类型，包括重叠的类型。
 
@@ -110,11 +110,11 @@ token 总数（Tokens 统计值和按会话的 Tokens 列）只累加互不重�
 - Qwen Code 每个 prompt 发送一条 `qwen-code.interaction` 链路。其后台 subagent（例如 memory extractor）的模型调用会作为单独的 `qwen-code.llm_request` 链路到达，链路面板不列出它们。
 - 只有在 `~/.qwen/settings.json` 中设置 `"telemetry": {"metrics": {"includeSessionId": true}}`（或 `QWEN_TELEMETRY_METRICS_INCLUDE_SESSION_ID=true`）时，Qwen Code 才会给指标加上 `session.id`。Qwen Code 警告这会为每个会话产生新的时间序列，所以 setup 不开启它；不开启时，按会话的表格中没有 Qwen Code 会话。事件和 span 始终带有 `session.id`。
 
-在 Prometheus 中看到的、来自 Claude Code 2.1.325 的指标名：`claude_code_cost_usage_USD_total`、`claude_code_token_usage_tokens_total`、`claude_code_session_count_total`、`claude_code_active_time_seconds_total`。来自 Codex 0.169.0（一次简短的 `codex exec` 运行中出现 74 个指标族），其中包括：`codex_turn_token_usage_{bucket,count,sum}`（标签 `token_type`）、`codex_thread_started_total`、`codex_tool_call_total`、`codex_turn_e2e_duration_ms_milliseconds_*`。来自 Gemini CLI 0.68.0：`gemini_cli_token_usage_total`（标签 `type`：`input`、`output`、`thought`、`cache`、`tool`）、`gemini_cli_session_count_total`、`gemini_cli_tool_call_count_total`、`gemini_cli_api_request_count_total`。来自 Qwen Code 0.27.4：`qwen_code_token_usage_total`（标签 `type`：`input`、`output`、`thought`、`cache`）、`qwen_code_session_count_total`、`qwen_code_tool_call_count_total`（标签 `function_name`、`decision`、`success`）、`qwen_code_api_request_count_total`、`qwen_code_api_request_latency_milliseconds_*`。来自 collector：`agent_otel_kit_tool_duration_milliseconds_{bucket,count,sum}`。
+在 Prometheus 中看到的、来自 Claude Code 2.1.332 的指标名：`claude_code_cost_usage_USD_total`、`claude_code_token_usage_tokens_total`、`claude_code_session_count_total`、`claude_code_active_time_seconds_total`。来自 Codex 0.169.0（一次简短的 `codex exec` 运行中出现 74 个指标族），其中包括：`codex_turn_token_usage_{bucket,count,sum}`（标签 `token_type`）、`codex_thread_started_total`、`codex_tool_call_total`、`codex_turn_e2e_duration_ms_milliseconds_*`。来自 Gemini CLI 0.68.0：`gemini_cli_token_usage_total`（标签 `type`：`input`、`output`、`thought`、`cache`、`tool`）、`gemini_cli_session_count_total`、`gemini_cli_tool_call_count_total`、`gemini_cli_api_request_count_total`。来自 Qwen Code 0.27.4：`qwen_code_token_usage_total`（标签 `type`：`input`、`output`、`thought`、`cache`）、`qwen_code_session_count_total`、`qwen_code_tool_call_count_total`（标签 `function_name`、`decision`、`success`）、`qwen_code_api_request_count_total`、`qwen_code_api_request_latency_milliseconds_*`。来自 collector：`agent_otel_kit_tool_duration_milliseconds_{bucket,count,sum}`。
 
-在 Loki 中看到的事件名：Claude Code `tool_result`、`tool_decision`、`api_request`、`user_prompt`……；Codex `codex.tool_result`、`codex.tool_decision`、`codex.sse_event`、`codex.api_request`、`codex.user_prompt`……；Gemini CLI `gemini_cli.tool_call`、`gemini_cli.api_request`、`gemini_cli.api_response`、`gemini_cli.file_operation`、`gemini_cli.user_prompt`……；Qwen Code `qwen-code.tool_call`、`qwen-code.api_request`、`qwen-code.api_response`、`qwen-code.file_operation`、`qwen-code.user_prompt`……。Claude Code 还定义了 `claude_code.lines_of_code.count`、`claude_code.commit.count`、`claude_code.pull_request.count` 和 `claude_code.code_edit_tool.decision`，它们只在发生编辑、commit 或 pull request 后才会出现。
+在 Loki 中看到的事件名：Claude Code `tool_result`、`tool_decision`、`api_request`、`user_prompt`、`assistant_response`（除非设置 `OTEL_LOG_ASSISTANT_RESPONSES=1`，否则只有长度）……；Codex `codex.tool_result`、`codex.tool_decision`、`codex.sse_event`、`codex.api_request`、`codex.user_prompt`……；Gemini CLI `gemini_cli.tool_call`、`gemini_cli.api_request`、`gemini_cli.api_response`、`gemini_cli.file_operation`、`gemini_cli.user_prompt`……；Qwen Code `qwen-code.tool_call`、`qwen-code.api_request`、`qwen-code.api_response`、`qwen-code.file_operation`、`qwen-code.user_prompt`……。Claude Code 还定义了 `claude_code.lines_of_code.count`、`claude_code.commit.count`、`claude_code.pull_request.count` 和 `claude_code.code_edit_tool.decision`，它们只在发生编辑、commit 或 pull request 后才会出现。
 
-截图取自这套栈，数据来自在作者机器上运行的真实会话：Claude Code（`make demo`）、`codex exec`、`gemini -p` 和 Qwen Code 0.27.4（`qwen -p`，连接使用 dummy key 的本地 OpenAI 兼容 mock 模型服务器），然后运行 `make screenshots`。顶部的演示 GIF 是在一次这样的运行期间用 headless Chromium 录制的同一组仪表盘，只做了裁剪和加速；`docs/demo.mp4` 是其原始文件。
+截图取自这套栈，数据来自在作者机器上运行的真实会话：Claude Code（`make demo`）、`codex exec`、`gemini -p` 和 Qwen Code 0.27.4（`qwen -p`，连接使用 dummy key 的本地 OpenAI 兼容 mock 模型服务器），然后运行 `make screenshots`。截图是 v0.2.0 栈中的 Grafana 12.4，面板在 Grafana 13 中相同。顶部的演示 GIF 是在一次这样的运行期间用 headless Chromium 录制的同一组仪表盘，只做了裁剪和加速；`docs/demo.mp4` 是其原始文件。
 
 ### 从 grafana.com 导入
 
@@ -133,7 +133,7 @@ token 总数（Tokens 统计值和按会话的 Tokens 列）只累加互不重�
 DeepSeek、Z.ai（GLM）、Moonshot（Kimi）、MiniMax 和阿里云百炼（Alibaba Model Studio）都发布了通过 `ANTHROPIC_BASE_URL` 让 Claude Code 连接其 Anthropic 兼容 API 的指南。此时 Claude Code 照常导出遥测，kit 无需改动即可接收。仪表盘上显示的内容（用 Claude Code 2.1.325 和本地模拟端点测得，尚未在真实 provider 上验证）：
 
 - token 数是准确的：就是端点返回的 usage 数值。
-- 费用不准确。Claude Code 在本地按 Anthropic 价格计算费用。它不认识的模型 ID（`deepseek-chat`、`glm-4.6`）按其默认模型的价格计费（2.1.325 中为每百万 token 输入 $4、输出 $20、缓存读取 $0.20）。当 provider 在服务端映射 Claude 模型 ID 时（Claude Code 发送 `claude-opus-5-5`，provider 运行自己的模型），指标上显示的是按 Claude 标价计费的 `claude-opus-5-5`。实际应答的模型只出现在 `api_request` 事件的 `model` 中，而且仅当 provider 返回真实名称时才有。
+- 费用不准确。Claude Code 在本地按 Anthropic 价格计算费用。它不认识的模型 ID（`deepseek-chat`、`glm-4.6`）按其默认模型的价格计费（2.1.325 中为每百万 token 输入 $4、输出 $20、缓存读取 $0.20，即 Claude Opus 5.5 的标价）。当 provider 在服务端映射 Claude 模型 ID 时（Claude Code 发送 `claude-opus-5-5`，provider 运行自己的模型），指标上显示的是按 Claude 标价计费的 `claude-opus-5-5`。实际应答的模型只出现在 `api_request` 事件的 `model` 中，而且仅当 provider 返回真实名称时才有。
 - 这类会话的每个指标、事件和 span 都带有 `anthropic.custom_base_url=true`（Prometheus 标签 `anthropic_custom_base_url`），kit 会保留它。
 
 collector 的处理：
@@ -193,7 +193,7 @@ Perses 在 <http://localhost:8080> 启动，带有项目 `agent-otel-kit`、Prom
 - 要查看原始数据，用 `make up-debug` 启动，然后运行 `docker compose logs -f otel-collector`。
 - `make test-collector` 用从 Codex、Gemini CLI、Qwen Code 和 Claude Code 录制的 payload（位于 `collector/testdata/`）运行 collector 配置，并检查标准化、工具直方图、脱敏处理，以及 Claude Code 的模型后缀和 cost basis。
 - 重启 collector 会重置其 delta-to-cumulative 状态；仪表盘会将其视为计数器重置。
-- 内存上限：collector、Prometheus、Loki 和 Tempo 各 512 MiB，Grafana 384 MiB，Perses 256 MiB。
+- 内存上限：collector、Prometheus、Loki、Tempo 和 Grafana 各 512 MiB，Perses 256 MiB。
 - `make clean` 会停止栈并删除其数据卷。
 
 ## 目录结构
