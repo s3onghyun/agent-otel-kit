@@ -18,6 +18,7 @@ agent-otel-kit 是一套面向 AI 编程 agent 的本地 OpenTelemetry 栈：一
 ```sh
 git clone https://github.com/s3onghyun/agent-otel-kit && cd agent-otel-kit
 docker compose up -d                       # 或：make up
+brew trust s3onghyun/tap                   # 只需一次（Homebrew 6.0+）
 brew install s3onghyun/tap/agent-otel-kit  # 或使用 release 压缩包、go install、make build
 agent-otel-kit setup claude                # 或 codex、gemini、qwen、all
 # 启动一个新的 agent 会话并使用一分钟左右，然后：
@@ -30,7 +31,7 @@ agent-otel-kit doctor
 
 ### 安装 CLI
 
-- Homebrew（macOS、Linux）：`brew install s3onghyun/tap/agent-otel-kit`
+- Homebrew（macOS、Linux）：先运行一次 `brew trust s3onghyun/tap`（Homebrew 6.0+），再运行 `brew install s3onghyun/tap/agent-otel-kit`。升级用 `brew upgrade s3onghyun/tap/agent-otel-kit`。从 Homebrew 6.0 起，非官方 tap 必须先信任才能使用。如果你在此之前就已安装，请运行一次 `brew trust s3onghyun/tap`；否则 `brew upgrade` 会静默跳过 agent-otel-kit，`brew upgrade agent-otel-kit` 会报 "untrusted tap" 错误。
 - 适用于 Linux 和 macOS（amd64、arm64）的预编译压缩包，附带 `checksums.txt`：[Releases](https://github.com/s3onghyun/agent-otel-kit/releases)
 - Go 1.24+：`go install github.com/s3onghyun/agent-otel-kit/cmd/agent-otel-kit@latest`
 - 在克隆的仓库中：`make build` 会生成 `bin/agent-otel-kit`

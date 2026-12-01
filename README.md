@@ -15,6 +15,7 @@ Requirements: Docker with the compose plugin, and the CLI (see [Install the CLI]
 ```sh
 git clone https://github.com/s3onghyun/agent-otel-kit && cd agent-otel-kit
 docker compose up -d                       # or: make up
+brew trust s3onghyun/tap                   # once (Homebrew 6.0+)
 brew install s3onghyun/tap/agent-otel-kit  # or a release archive, go install, or make build
 agent-otel-kit setup claude                # or codex, gemini, qwen, all
 # start a new agent session and use it for a minute, then:
@@ -27,7 +28,7 @@ Every port is bound to 127.0.0.1. The collector listens on `localhost:4318` (OTL
 
 ### Install the CLI
 
-- Homebrew (macOS, Linux): `brew install s3onghyun/tap/agent-otel-kit`
+- Homebrew (macOS, Linux): run `brew trust s3onghyun/tap` once (Homebrew 6.0+), then `brew install s3onghyun/tap/agent-otel-kit`. Upgrade with `brew upgrade s3onghyun/tap/agent-otel-kit`. Since Homebrew 6.0, non-official taps must be trusted. If you installed before that, run `brew trust s3onghyun/tap` once; otherwise `brew upgrade` silently skips agent-otel-kit and `brew upgrade agent-otel-kit` fails with "untrusted tap".
 - Prebuilt archives for Linux and macOS (amd64, arm64) with `checksums.txt`: [Releases](https://github.com/s3onghyun/agent-otel-kit/releases)
 - Go 1.24+: `go install github.com/s3onghyun/agent-otel-kit/cmd/agent-otel-kit@latest`
 - From the clone: `make build` writes `bin/agent-otel-kit`
@@ -232,6 +233,7 @@ agent-otel-kit은 AI 코딩 에이전트용 로컬 OpenTelemetry 스택입니다
 ```sh
 git clone https://github.com/s3onghyun/agent-otel-kit && cd agent-otel-kit
 docker compose up -d                       # 또는 make up
+brew trust s3onghyun/tap                   # 한 번만 (Homebrew 6.0 이상)
 brew install s3onghyun/tap/agent-otel-kit  # 또는 릴리스 압축 파일, go install, make build
 agent-otel-kit setup claude                # codex, gemini, qwen, all도 가능
 # 에이전트 세션을 새로 시작해 1분쯤 쓴 뒤:
@@ -244,7 +246,7 @@ Grafana는 <http://localhost:3000>입니다(익명 읽기 허용, 대시보드�
 
 ### CLI 설치
 
-- Homebrew(macOS, Linux): `brew install s3onghyun/tap/agent-otel-kit`
+- Homebrew(macOS, Linux): 한 번만 `brew trust s3onghyun/tap` (Homebrew 6.0 이상)을 실행한 뒤 `brew install s3onghyun/tap/agent-otel-kit`. 업그레이드는 `brew upgrade s3onghyun/tap/agent-otel-kit`. Homebrew 6.0 부터 Homebrew 공식이 아닌 tap 은 trust 해야 쓸 수 있습니다. 그 전에 설치했다면 한 번만 `brew trust s3onghyun/tap` 을 실행하세요. 하지 않으면 `brew upgrade` 는 agent-otel-kit 을 말없이 건너뛰고, `brew upgrade agent-otel-kit` 은 "untrusted tap" 에러를 냅니다.
 - Linux·macOS(amd64, arm64)용 빌드 파일과 `checksums.txt`: [Releases](https://github.com/s3onghyun/agent-otel-kit/releases)
 - Go 1.24 이상: `go install github.com/s3onghyun/agent-otel-kit/cmd/agent-otel-kit@latest`
 - 클론한 저장소에서: `make build`가 `bin/agent-otel-kit`을 만듭니다
