@@ -1,0 +1,3 @@
+# These tests compare the exact input and output bytes across platforms.
+internal/agents/testdata/*_crlf.json -text whitespace=cr-at-eol
+internal/agents/testdata/*_crlf.golden -text

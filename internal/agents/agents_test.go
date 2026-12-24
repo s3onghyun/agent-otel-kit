@@ -44,9 +44,11 @@ func TestApplyGolden(t *testing.T) {
 		opts           Options
 	}{
 		{"claude", "claude_existing.json", testOpts},
+		{"claude", "claude_crlf.json", testOpts},
 		{"claude", "", testOpts},
 		{"claude", "claude_existing.json", Options{Endpoint: "http://collector.lan:4318"}},
 		{"gemini", "gemini_existing.json", testOpts},
+		{"gemini", "gemini_crlf.json", testOpts},
 		{"gemini", "", testOpts},
 		{"codex", "codex_existing.toml", testOpts},
 		{"codex", "codex_no_otel.toml", testOpts},
@@ -300,17 +302,29 @@ func TestQwenCheck(t *testing.T) {
 	}
 }
 
-func TestQwenCRLFInputIsRewrittenWithLF(t *testing.T) {
-	a, _ := Get("qwen")
-	out, err := a.Apply(readFixture(t, "qwen_crlf.json"), testOpts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(out), "\r") {
-		t.Fatalf("output keeps CR bytes:\n%q", out)
-	}
-	if !strings.Contains(string(out), `"theme": "Qwen Dark"`) {
-		t.Fatalf("output lost the existing key:\n%s", out)
+func TestJSONCRLFInputIsRewrittenWithLF(t *testing.T) {
+	for _, tc := range []struct{ agent, keep string }{
+		{"claude", `"model": "sonnet"`},
+		{"gemini", `"theme": "GitHub"`},
+		{"qwen", `"theme": "Qwen Dark"`},
+	} {
+		t.Run(tc.agent, func(t *testing.T) {
+			a, _ := Get(tc.agent)
+			input := readFixture(t, tc.agent+"_crlf.json")
+			if !strings.Contains(string(input), "\r\n") {
+				t.Fatal("expected a CRLF fixture")
+			}
+			out, err := a.Apply(input, testOpts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(out), "\r") {
+				t.Fatalf("output keeps CR bytes:\n%q", out)
+			}
+			if !strings.Contains(string(out), tc.keep) {
+				t.Fatalf("output lost the existing key:\n%s", out)
+			}
+		})
 	}
 }
 
